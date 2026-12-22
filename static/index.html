@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CheckMate Studio — AI Exam Evaluator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- MODERN LEFT SIDEBAR -->
+    <aside class="sidebar no-print">
+      <div class="sb-brand">
+        <div class="sb-logo">✓</div>
+        <div>
+          <h1>CheckMate</h1>
+          <span>AI Exam Evaluator</span>
+        </div>
+      </div>
+
+      <div class="sb-section-lbl">Workspace</div>
+      <nav class="sb-nav">
+        <button class="cm-tab active" data-tab="exam">
+          <span class="nav-ico">📄</span>
+          <span>Exam Upload &amp; Eval</span>
+        </button>
+        <button class="cm-tab" data-tab="queue">
+          <span class="nav-ico">📥</span>
+          <span>Evaluate Queue</span>
+          <span class="nav-badge" id="reviewBadge">0</span>
+        </button>
+        <button class="cm-tab" data-tab="ocr">
+          <span class="nav-ico">🔍</span>
+          <span>OCR Studio</span>
+        </button>
+        <button class="cm-tab" data-tab="rubrics">
+          <span class="nav-ico">🧮</span>
+          <span>Rubrics &amp; Formulas</span>
+        </button>
+        <button class="cm-tab" data-tab="report">
+          <span class="nav-ico">📊</span>
+          <span>Reports &amp; Log</span>
+        </button>
+      </nav>
+
+      <!-- Quick Control Widget in Sidebar -->
+      <div class="sb-widget">
+        <div class="sw-title">Evaluation Options</div>
+        <div class="sw-row">
+          <span>Confidence Gate</span>
+          <strong id="gateLabel">80%</strong>
+        </div>
+        <input type="range" id="gateSlider" min="55" max="98" value="80" class="modern-range" />
+        <label class="sw-toggle">
+          <span>Auto-Grade Confident</span>
+          <input type="checkbox" id="optAutoGrade" checked />
+          <i class="toggle-track"></i>
+        </label>
+        <label class="sw-toggle">
+          <span>Show Match % Meters</span>
+          <input type="checkbox" id="optShowMeters" checked />
+          <i class="toggle-track"></i>
+        </label>
+      </div>
+
+      <div class="sb-footer">
+        <span class="status-pill" id="apiStatus">● Connecting…</span>
+        <button class="sb-reset-btn" id="resetBtn">Reset Demo DB</button>
+      </div>
+    </aside>
+
+    <!-- MAIN WORKSPACE -->
+    <div class="content-area">
+      <!-- Top Widget Strip -->
+      <div class="top-widget-strip no-print">
+        <div class="tw-card">
+          <span class="tw-ico blue">📄</span>
+          <div><strong id="twTotal">0</strong><span>Total Scripts</span></div>
+        </div>
+        <div class="tw-card">
+          <span class="tw-ico green">⚡</span>
+          <div><strong id="twAuto">0</strong><span>Auto-Graded</span></div>
+        </div>
+        <div class="tw-card">
+          <span class="tw-ico amber">👀</span>
+          <div><strong id="twReview">0</strong><span>Teacher Review</span></div>
+        </div>
+        <div class="tw-card">
+          <span class="tw-ico violet">✅</span>
+          <div><strong id="twApproved">0</strong><span>Finalized</span></div>
+        </div>
+        <div class="tw-ai-pill">
+          <span>🤖 AI Key</span>
+          <input type="password" id="geminiKeyInput" placeholder="Optional Gemini key (handwriting + AI remarks)" title="Used only in memory per request; never saved." />
+        </div>
+      </div>
+
+      <main class="main-inner">
+        <!-- TAB 0: FULL EXAM UPLOAD & AI EVALUATE -->
+        <section id="tab-exam" class="cm-panel active">
+          <div class="hero-card no-print">
+            <div>
+              <span class="hero-chip">Windows Native OCR + TF-IDF + Python AST Math + Optional Gemini AI</span>
+              <h2>Upload Question Paper &amp; Written Script</h2>
+              <p>Automatically transcribes documents with 2× upscaled row-sorted OCR, flags unclear words for teacher approval, searches &amp; aligns answers (even out of order), and computes exact <strong>AI Match %</strong> + marks.</p>
+            </div>
+            <div class="hero-actions">
+              <button class="btn-white" id="loadSampleExamBtn">✨ Load Sample Exam</button>
+            </div>
+          </div>
+
+          <!-- Modern Stepper -->
+          <div class="stepper no-print" id="examStepper">
+            <div class="step active" data-step="1"><span>1</span> Question Paper</div>
+            <div class="step active" data-step="2"><span>2</span> Written Script</div>
+            <div class="step" data-step="3"><span>3</span> Match &amp; Verify Q↔A</div>
+            <div class="step" data-step="4"><span>4</span> AI Scorecard</div>
+          </div>
+
+          <!-- Exam Metadata Widget Bar -->
+          <div class="widget-bar no-print">
+            <div class="wb-field"><label>Exam Title</label><input type="text" id="exTitle" value="Class 5 Maths Annual Exam" /></div>
+            <div class="wb-field"><label>Student Name</label><input type="text" id="exStudent" value="Rahul Sharma" /></div>
+            <div class="wb-field sm-w"><label>Roll No</label><input type="text" id="exRoll" value="22MAT05" /></div>
+          </div>
+
+          <!-- Dual Upload Widgets -->
+          <div class="two-col no-print" style="margin-bottom:18px">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <span class="kicker">Step 1</span>
+                  <h3>Question Paper</h3>
+                </div>
+                <label class="btn-soft sm" style="cursor:pointer">
+                  ↑ Upload File
+                  <input type="file" id="qpFileInput" accept=".txt,.md,image/*" hidden />
+                </label>
+              </div>
+              <div id="qpImgWrap" style="display:none;margin-bottom:10px">
+                <img id="qpImgPreview" alt="Question paper preview" class="mini-doc-img" />
+                <button class="btn-soft sm" id="aiTranscribeQpBtn" style="margin-top:6px">✨ Re-run AI / OCR Transcribe</button>
+              </div>
+              <textarea id="qpTextInput" rows="7" placeholder="Upload a question paper image or paste numbered questions with marks…"></textarea>
+              <div class="row-btns">
+                <button class="btn-primary sm" id="parseQpBtn">Parse Questions &amp; Rubrics</button>
+                <span class="pill-count" id="qpParsedCount">0 parsed</span>
+              </div>
+              <div id="qpParsedPreview" class="parsed-q-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <span class="kicker">Step 2</span>
+                  <h3>Written Answer Script</h3>
+                </div>
+                <label class="btn-soft sm" style="cursor:pointer">
+                  ↑ Upload Sheet(s)
+                  <input type="file" id="asFileInput" accept=".txt,.md,image/*" multiple hidden />
+                </label>
+              </div>
+              <div id="asImgWrap" style="display:none;margin-bottom:10px">
+                <img id="asImgPreview" alt="Answer script preview" class="mini-doc-img" />
+                <button class="btn-emerald sm" id="aiTranscribeAsBtn" style="margin-top:6px">✨ Re-run AI / OCR Transcribe</button>
+              </div>
+              <textarea id="asTextInput" rows="7" placeholder="Upload handwritten page(s) — OCR runs automatically — or paste text…"></textarea>
+              <div class="row-btns">
+                <button class="btn-primary sm" id="matchQaBtn">Search &amp; Match Q↔A →</button>
+                <span class="pill-count" id="asTranscribeStatus">Ready</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 3: Q↔A Search & Alignment -->
+          <div class="card no-print" id="matchPanelCard" style="display:none;margin-bottom:18px">
+            <div class="card-head">
+              <div>
+                <span class="kicker">Step 3 · Verify Q↔A Alignment</span>
+                <h3>Matched Answers &amp; Live Match Preview</h3>
+              </div>
+              <button class="btn-emerald" id="evaluateBatchBtn">⚡ Evaluate All &amp; Save →</button>
+            </div>
+            <div id="matchGrid" class="match-grid"></div>
+          </div>
+
+          <!-- Step 4: Modern AI Scorecard Widget -->
+          <div class="card scorecard-shell" id="scorecardCard" style="display:none">
+            <div class="sc-hero-banner">
+              <div>
+                <span class="kicker" style="color:#a5f3fc">Step 4 · Evaluation Scorecard</span>
+                <h3 id="scTitle">Evaluated Exam Scorecard</h3>
+                <p id="scMeta" style="color:#cbd5e1;font-size:13px;margin-top:3px"></p>
+                <div class="sc-mini-stats" id="scMiniStats"></div>
+              </div>
+              <div class="ring-widget">
+                <svg id="scRingSvg" width="112" height="112" viewBox="0 0 112 112"></svg>
+                <div class="ring-center">
+                  <strong id="scGrandTotal">0/0</strong>
+                  <span id="scPct">0%</span>
+                </div>
+              </div>
+            </div>
+            <div id="scResultsList" class="sc-results"></div>
+            <div class="row-btns no-print" style="margin-top:16px">
+              <button class="btn-primary" onclick="window.print()">🖨 Print Scorecard PDF</button>
+              <button class="btn-soft" id="goQueueAfterEvalBtn">Review Flagged Items in Queue →</button>
+            </div>
+          </div>
+
+          <!-- Recent Saved Exams Widget -->
+          <div class="card no-print" id="batchHistoryCard" style="margin-top:18px">
+            <div class="card-head"><h3>Saved Exams (SQLite <code>exam_batches</code>)</h3></div>
+            <div id="batchHistoryList" class="audit-list"></div>
+          </div>
+        </section>
+
+        <!-- TAB 1: EVALUATE QUEUE -->
+        <section id="tab-queue" class="cm-panel">
+          <div class="desk-grid">
+            <aside class="queue-col card">
+              <div class="q-head">
+                <h3>Answer Queue</h3>
+                <span class="mono-sm" id="qProgressText">0/0</span>
+              </div>
+              <div class="progress-bar"><div id="qProgressFill"></div></div>
+              <div class="seg-filters">
+                <button class="fchip active" data-filter="all">All</button>
+                <button class="fchip" data-filter="review">Review</button>
+                <button class="fchip" data-filter="auto">Auto</button>
+                <button class="fchip" data-filter="approved">Done</button>
+              </div>
+              <div id="queueList" class="queue-list"></div>
+            </aside>
+
+            <section class="script-col">
+              <div class="card">
+                <div class="script-head">
+                  <div>
+                    <div class="title-line">
+                      <span class="route-pill" id="routePill">—</span>
+                      <span class="type-pill" id="typePill">—</span>
+                      <h2 id="studentHeading">—</h2>
+                    </div>
+                    <p id="questionPrompt" class="prompt-text"></p>
+                  </div>
+                  <div class="conf-box">
+                    <span>Confidence</span>
+                    <strong id="confVal">—</strong>
+                  </div>
+                </div>
+                <div id="routeBanner" class="route-banner" style="display:none"></div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <strong>OCR Transcript (Click Amber Words for Teacher Approval)</strong>
+                  <span class="mono-sm" id="ocrMetaChip"></span>
+                </div>
+                <div class="ruled-box"><svg id="scanWave" viewBox="0 0 680 44" preserveAspectRatio="none"></svg></div>
+                <div id="transcriptBox" class="transcript"></div>
+                <div class="legend">
+                  <span><i class="lg-amber"></i> Unclear — Approval Required</span>
+                  <span><i class="lg-green"></i> Approved</span>
+                  <span><i class="lg-indigo"></i> Concept Match</span>
+                </div>
+              </div>
+
+              <div class="card calc-card" id="calcCard" style="display:none">
+                <div class="card-head">
+                  <div>
+                    <span class="kicker" style="color:var(--cobalt)">Deterministic Python AST Calculator</span>
+                    <strong style="display:block;margin-top:2px">Exact Formula Trace</strong>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    <span class="calc-chip" id="calcExpChip"></span>
+                    <span class="calc-chip alt" id="calcStuChip"></span>
+                  </div>
+                </div>
+                <ul id="calcSteps" class="calc-steps"></ul>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <strong>Student Feedback</strong>
+                  <button class="btn-soft sm" id="regenFbBtn">Regenerate Draft</button>
+                </div>
+                <textarea id="feedbackInput" rows="3"></textarea>
+              </div>
+            </section>
+
+            <aside class="rubric-col card">
+              <div class="q-head">
+                <h3 id="rubricTitle">Key-Point Rubric</h3>
+                <span class="mono-sm" id="rubricTag">TF-IDF</span>
+              </div>
+              <p class="muted-sm" id="rubricDesc" style="margin:4px 0 10px">Meaning-based partial credit per teacher-approved key point.</p>
+              <div id="rubricList" class="rubric-list"></div>
+              <div class="decision-card">
+                <div class="dc-row"><span>System Draft</span><strong id="dcDraft">0/0</strong></div>
+                <div class="dc-ov"><label for="overrideInput">Override</label><input type="number" id="overrideInput" step="0.5" min="0" placeholder="Auto" /></div>
+                <div class="dc-total"><span>Final Score</span><strong id="dcFinal">0/0</strong></div>
+                <button class="btn-emerald full" id="approveBtn">Approve &amp; Save →</button>
+                <div class="dc-hint" id="dcHint"></div>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- TAB 2: OCR STUDIO -->
+        <section id="tab-ocr" class="cm-panel">
+          <div class="page-head">
+            <h2>Shared OCR Studio (<code>shared_ocr/pipeline.py</code>)</h2>
+            <p>Reusable Windows Native OCR + image preprocessing pipeline shared with Project 2 (Plagiarism Checker).</p>
+          </div>
+          <div class="two-col">
+            <div class="card">
+              <h3>1. Document Image Preprocessing</h3>
+              <label class="upload-zone">
+                <input type="file" id="scanFile" accept="image/*" hidden />
+                <div id="uploadMsg"><strong>Click to upload image (JPG/PNG)</strong><span>Grayscale · Contrast · Binarize</span></div>
+                <canvas id="ppCanvas" style="display:none"></canvas>
+              </label>
+              <div class="pp-bar">
+                <label><input type="checkbox" id="ppGray" checked /> Grayscale</label>
+                <label>Contrast <input type="range" id="ppContrast" min="0.8" max="2.2" step="0.05" value="1.35" /></label>
+                <label>Binarize <input type="range" id="ppThresh" min="0" max="220" step="10" value="0" /></label>
+              </div>
+            </div>
+            <div class="card">
+              <h3>2. Word-Level Unclear Flagging</h3>
+              <textarea id="ocrInput" rows="5">Normaiization splits a databa5e table to avoid duplicate anomalies. In 1NF values are atomic, 2NF fixes [unclear] keys, and 3NF removes ?? chains across rnultiple tables.</textarea>
+              <div class="row-btns">
+                <button class="btn-primary sm" id="runOcrBtn">Flag Unclear Words</button>
+                <button class="btn-soft sm" id="loadNumSampleBtn">Load Numerical Sample</button>
+              </div>
+              <div id="studioTranscript" class="transcript compact" style="margin-top:12px"></div>
+              <p class="muted-sm" id="studioSummary" style="margin-top:8px"></p>
+              <div class="send-row">
+                <input type="text" id="sendStuName" placeholder="Student Name" value="Saanvi Rao" />
+                <input type="text" id="sendStuRoll" placeholder="Roll" value="22CSE11" style="max-width:110px" />
+                <select id="sendQid"></select>
+                <button class="btn-emerald sm" id="sendScriptBtn">Send to Queue →</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: RUBRICS & FORMULAS -->
+        <section id="tab-rubrics" class="cm-panel">
+          <div class="page-head">
+            <h2>Rubrics &amp; Deterministic Formulas</h2>
+            <p>Manage subjective key-point rubrics and Python AST math formulas in SQLite.</p>
+          </div>
+          <div class="two-col">
+            <div class="card"><h3>Saved Questions</h3><div id="questionList" class="cat-list"></div></div>
+            <div class="card">
+              <h3>Add Question Template</h3>
+              <div class="form-stack">
+                <label>Type<select id="newQType"><option value="subjective">Subjective (TF-IDF Rubric)</option><option value="numerical">Numerical (Python AST)</option></select></label>
+                <label>Prompt<textarea id="newQPrompt" rows="2"></textarea></label>
+                <label>Max Marks<input type="number" id="newQMarks" value="5" min="1" max="50" /></label>
+                <div id="subjFields">
+                  <label>Key Point 1 (point | keywords)<input type="text" id="kp1" /></label>
+                  <label>Key Point 2 (point | keywords)<input type="text" id="kp2" /></label>
+                </div>
+                <div id="numFields" style="display:none">
+                  <label>Formula<input type="text" id="newFormula" value="V * I" /></label>
+                  <label>Variables (JSON)<input type="text" id="newVars" value='{"V": 220, "I": 5}' /></label>
+                  <div style="display:flex;gap:10px"><label style="flex:1">Unit<input type="text" id="newUnit" value="W" /></label><label style="flex:1">Tolerance %<input type="number" id="newTol" value="1" /></label></div>
+                  <div id="mathPreview" class="math-preview"></div>
+                </div>
+                <button class="btn-primary" id="saveQBtn">Save Question</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: REPORT & AUDIT LOG -->
+        <section id="tab-report" class="cm-panel">
+          <div class="page-head no-print">
+            <div><h2>Reports &amp; SQLite Audit Log</h2><p>Export evaluated records or audit teacher approvals.</p></div>
+            <div class="row-btns">
+              <a class="btn-soft" href="/api/export/csv">↓ CSV</a>
+              <a class="btn-soft" href="/api/export/json">↓ JSON</a>
+              <button class="btn-primary" onclick="window.print()">🖨 Print PDF</button>
+            </div>
+          </div>
+          <div class="kpi-row" id="reportKpis"></div>
+          <div class="card" style="overflow-x:auto;margin-bottom:18px"><h3>Submissions Ledger</h3><table class="rep-table" id="reportTable"></table></div>
+          <div class="card"><h3>SQLite Audit Log</h3><div id="auditList" class="audit-list"></div></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Inline Approval Popover -->
+  <div id="wordPopover" class="popover" style="display:none">
+    <div class="pop-head"><strong>Approve Unclear Word</strong><button id="popClose" class="pop-close">×</button></div>
+    <p id="popReason" class="pop-reason"></p>
+    <div class="pop-bar"><div id="popBarFill"></div></div>
+    <div id="popSugs" class="pop-sugs"></div>
+    <input type="text" id="popInput" class="pop-input" />
+    <div class="row-btns">
+      <button class="btn-emerald sm" id="popApproveBtn">Approve</button>
+      <button class="btn-soft sm" id="popKeepBtn">Keep</button>
+      <button class="btn-danger sm" id="popIllBtn">Illegible</button>
+    </div>
+  </div>
+
+  <div id="toasts"></div>
+  <script src="app.js"></script>
+</body>
+</html>
