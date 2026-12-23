@@ -5,12 +5,16 @@ Matches Mummadi Venkata Sai Dharahas's resume stack: Python, TF-IDF / NLP, sciki
 """
 from __future__ import annotations
 
+import json
 import math
+import os
 import re
 from collections import Counter
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List, Optional, Set
 
 from .math_grader import evaluate_numerical
+
+DEFAULT_SYNONYMS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "synonyms.json")
 
 STOP_WORDS: Set[str] = {
     "the", "a", "an", "is", "are", "was", "were", "to", "of", "in", "for", "on", "with",
@@ -18,20 +22,24 @@ STOP_WORDS: Set[str] = {
     "when", "which", "also", "very", "its", "their", "they", "we", "has", "have", "had",
 }
 
-SYNONYM_CLUSTERS: List[List[str]] = [
-    ["redundancy", "duplicate", "repetition", "repeated", "repeating", "unnecessary copies", "redundant"],
-    ["anomaly", "anomalies", "inconsistency", "inconsistent", "error", "corruption", "conflict"],
-    ["organize", "structure", "decompose", "split", "separate", "break down", "arrange", "divide"],
-    ["atomic", "single value", "indivisible", "one value", "non-repeating", "scalar"],
-    ["partial dependency", "part of key", "subset of key", "composite key"],
-    ["transitive dependency", "indirect dependency", "chained dependency", "chain"],
-    ["foreign key", "reference key", "linked key", "references primary"],
-    ["integrity", "consistency", "reliable", "accurate", "valid data"],
-    ["performance", "speed", "slow", "latency", "overhead", "query time"],
-    ["overfitting", "memorizes", "memorizing", "high variance", "fits noise"],
-    ["generalization", "unseen data", "new data", "test accuracy"],
-    ["regularization", "penalty", "l1", "l2", "dropout", "pruning", "ridge", "lasso"],
-]
+
+def load_synonym_clusters(path: Optional[str] = None) -> List[List[str]]:
+    """Load editable concept synonym clusters from JSON so new subjects need zero code changes."""
+    target = path or DEFAULT_SYNONYMS_PATH
+    try:
+        with open(target, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        raw = data.get("clusters", data) if isinstance(data, dict) else data
+        if isinstance(raw, list):
+            return [[str(term).lower().strip() for term in group if str(term).strip()] for group in raw if isinstance(group, list)]
+    except OSError:
+        pass
+    except json.JSONDecodeError:
+        pass
+    return []
+
+
+SYNONYM_CLUSTERS: List[List[str]] = load_synonym_clusters()
 
 
 def _stem(word: str) -> str:
@@ -78,9 +86,9 @@ def tfidf_cosine_similarity(text_a: str, text_b: str, corpus: List[str] | None =
     return (dot / (mag_a * mag_b)) if (mag_a and mag_b) else 0.0
 
 
-def _expand_concepts(keywords: List[str]) -> List[str]:
+def _expand_concepts(keywords: List[str], extra_synonyms: Optional[List[str]] = None) -> List[str]:
     out: Set[str] = set()
-    for kw in keywords:
+    for kw in keywords + list(extra_synonyms or []):
         low = kw.lower().strip()
         if not low:
             continue
@@ -105,7 +113,7 @@ def evaluate_subjective(
     breakdown: List[Dict[str, Any]] = []
     for kp in rubric_points:
         kws = list(kp.get("keywords", []))
-        expanded = _expand_concepts(kws)
+        expanded = _expand_concepts(kws, kp.get("synonyms"))
         matched: List[str] = []
 
         for phrase in expanded:

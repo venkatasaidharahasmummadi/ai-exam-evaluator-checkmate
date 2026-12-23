@@ -1,0 +1,19 @@
+{
+  "description": "Editable concept synonym clusters for CheckMate TF-IDF rubric evaluation. Add new subjects or extend clusters without modifying Python code.",
+  "clusters": [
+    ["redundancy", "duplicate", "repetition", "repeated", "repeating", "unnecessary copies", "redundant"],
+    ["anomaly", "anomalies", "inconsistency", "inconsistent", "error", "corruption", "conflict"],
+    ["organize", "structure", "decompose", "split", "separate", "break down", "arrange", "divide"],
+    ["atomic", "single value", "indivisible", "one value", "non-repeating", "scalar"],
+    ["partial dependency", "part of key", "subset of key", "composite key"],
+    ["transitive dependency", "indirect dependency", "chained dependency", "chain"],
+    ["foreign key", "reference key", "linked key", "references primary"],
+    ["integrity", "consistency", "reliable", "accurate", "valid data"],
+    ["performance", "speed", "slow", "latency", "overhead", "query time"],
+    ["overfitting", "memorizes", "memorizing", "high variance", "fits noise"],
+    ["generalization", "unseen data", "new data", "test accuracy"],
+    ["regularization", "penalty", "l1", "l2", "dropout", "pruning", "ridge", "lasso"],
+    ["protocol", "handshake", "transmission", "connection", "packet"],
+    ["complexity", "runtime", "big-o", "time efficiency", "scalability"]
+  ]
+}
