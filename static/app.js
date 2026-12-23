@@ -801,6 +801,11 @@ Ans 1: Normaiization decomposes a databa5e table to reduce duplicate rows and an
       renderAll();
       renderBatchHistory();
       runStudioAnalyze();
+      const wantTab = new URLSearchParams(window.location.search).get('tab');
+      if (wantTab) {
+        const btn = document.querySelector(`[data-tab="${wantTab}"]`);
+        if (btn) btn.click();
+      }
     } catch (e) {
       document.getElementById('apiStatus').textContent = '● API Offline';
       document.getElementById('apiStatus').style.color = '#fda4af';
