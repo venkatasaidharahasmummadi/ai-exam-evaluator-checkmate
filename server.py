@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
 import mimetypes
 import os
 import re
@@ -31,8 +32,33 @@ from backend.math_grader import safe_eval_math
 from shared_ocr import OcrPipeline
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-STATIC_DIR = os.path.join(ROOT, "static")
+STATIC_DIR = os.path.realpath(os.path.join(ROOT, "static"))
 PORT = int(os.environ.get("PORT", "5000"))
+HOST = os.environ.get("HOST", "127.0.0.1")
+MAX_BODY_BYTES = 12 * 1024 * 1024  # 12 MB request cap
+
+logging.basicConfig(
+    level=os.environ.get("LOG_LEVEL", "INFO"),
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger("checkmate")
+
+
+class PayloadTooLargeError(ValueError):
+    """Raised when an HTTP request body exceeds MAX_BODY_BYTES."""
+
+
+def is_safe_static_path(base_dir: str, rel_path: str) -> str | None:
+    """Resolve a static file path safely using os.path.commonpath to block traversal."""
+    cleaned = rel_path.lstrip("/\\") or "index.html"
+    base_real = os.path.realpath(base_dir)
+    candidate = os.path.realpath(os.path.normpath(os.path.join(base_real, cleaned)))
+    try:
+        if os.path.commonpath([base_real, candidate]) != base_real:
+            return None
+    except ValueError:
+        return None
+    return candidate if os.path.isfile(candidate) else None
 
 DB = CheckMateDB()
 OCR = OcrPipeline()
@@ -93,7 +119,12 @@ def build_state_payload() -> Dict[str, Any]:
 
 class CheckMateHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:
-        print(f"[CheckMate API] {self.address_string()} - {fmt % args}")
+        logger.info("%s - %s", self.address_string(), fmt % args)
+
+    def _add_security_headers(self) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
 
     def _send_json(self, payload: Any, status: int = 200) -> None:
         raw = json.dumps(payload).encode("utf-8")
@@ -101,20 +132,31 @@ class CheckMateHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
+        self._add_security_headers()
         self.end_headers()
         self.wfile.write(raw)
 
     def _read_json(self) -> Dict[str, Any]:
-        length = int(self.headers.get("Content-Length", "0") or "0")
+        raw_len = self.headers.get("Content-Length", "0") or "0"
+        try:
+            length = int(raw_len)
+        except ValueError as exc:
+            raise ValueError("Invalid Content-Length header") from exc
+        if length < 0:
+            raise ValueError("Negative Content-Length header")
+        if length > MAX_BODY_BYTES:
+            raise PayloadTooLargeError(f"Request body exceeds {MAX_BODY_BYTES // (1024 * 1024)} MB limit")
         body = self.rfile.read(length).decode("utf-8") if length else "{}"
-        return json.loads(body or "{}")
+        parsed = json.loads(body or "{}")
+        if not isinstance(parsed, dict):
+            raise ValueError("JSON request body must be an object")
+        return parsed
 
     def _serve_static(self, rel_path: str) -> None:
         if rel_path in ("", "/"):
             rel_path = "index.html"
-        rel_path = rel_path.lstrip("/")
-        full = os.path.normpath(os.path.join(STATIC_DIR, rel_path))
-        if not full.startswith(STATIC_DIR) or not os.path.isfile(full):
+        full = is_safe_static_path(STATIC_DIR, rel_path)
+        if not full:
             self._send_json({"error": "Not found"}, 404)
             return
         ctype, _ = mimetypes.guess_type(full)
@@ -123,6 +165,7 @@ class CheckMateHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", ctype or "application/octet-stream")
         self.send_header("Content-Length", str(len(data)))
+        self._add_security_headers()
         self.end_headers()
         self.wfile.write(data)
 
@@ -174,11 +217,18 @@ class CheckMateHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         try:
             body = self._read_json()
-        except Exception:
-            return self._send_json({"error": "Invalid JSON"}, 400)
+        except PayloadTooLargeError as exc:
+            return self._send_json({"error": str(exc)}, 413)
+        except Exception as exc:
+            logger.warning("Rejected invalid JSON body on %s: %s", path, exc)
+            return self._send_json({"error": "Invalid JSON body"}, 400)
 
         if path == "/api/gate":
-            DB.set_gate_threshold(float(body.get("threshold", 0.80)))
+            try:
+                thresh = max(0.0, min(1.0, float(body.get("threshold", 0.80))))
+            except (TypeError, ValueError):
+                return self._send_json({"error": "threshold must be a number between 0 and 1"}, 400)
+            DB.set_gate_threshold(thresh)
             return self._send_json(build_state_payload())
 
         if path == "/api/reset":
@@ -223,7 +273,8 @@ class CheckMateHandler(BaseHTTPRequestHandler):
                 # Return clear error while keeping fallback available
                 return self._send_json({"ok": False, "error": ai_res.get("error", "AI transcription failed")}, 400)
 
-            # Try native Windows OCR / pytesseract if image provided (100% free & offline!)
+            # Try native Windows OCR / Tesseract fallback if image provided (offline, free)
+            ocr_warning = ""
             if img_b64:
                 import base64 as _b64
                 try:
@@ -245,19 +296,24 @@ class CheckMateHandler(BaseHTTPRequestHandler):
                             "summary": OCR.summarize(toks).to_dict(),
                             "note": local_res.get("note", ""),
                         })
-                except Exception:
-                    pass
+                    ocr_warning = local_res.get("note", "Local OCR engine unavailable")
+                except Exception as exc:
+                    logger.exception("Local OCR failed during /api/exam/transcribe")
+                    ocr_warning = f"Local OCR failed: {exc}"
 
             # Offline fallback: tokenize & flag unclear words from text editor
             toks = [t.to_dict() for t in OCR.tokenize_and_flag(fallback_text)]
-            return self._send_json({
+            payload: Dict[str, Any] = {
                 "ok": True,
                 "engine": "shared-ocr-offline",
                 "text": fallback_text,
                 "tokens": toks,
                 "summary": OCR.summarize(toks).to_dict(),
-                "note": "Offline OCR mode active — add an optional Gemini API key above to transcribe real handwriting photos with AI.",
-            })
+                "note": "Offline text mode active — install Tesseract or add an optional Gemini API key for handwriting images.",
+            }
+            if ocr_warning:
+                payload["warning"] = ocr_warning
+            return self._send_json(payload)
 
         if path == "/api/exam/match":
             questions = body.get("questions") or parse_question_paper(str(body.get("question_paper_text", "")))
@@ -392,24 +448,27 @@ class CheckMateHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    url = f"http://127.0.0.1:{PORT}"
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), CheckMateHandler)
-    print(f"CheckMate running at {url}")
-    print("Database: SQLite3 (checkmate.db) | OCR Pipeline v1.0 | Zero-dep Python stdlib")
-    def _open_browser() -> None:
-        try:
-            webbrowser.open(url)
-        except Exception:
-            pass
-    timer = threading.Timer(0.4, _open_browser)
-    timer.daemon = True
-    timer.start()
+    url = f"http://{HOST}:{PORT}"
+    server = ThreadingHTTPServer((HOST, PORT), CheckMateHandler)
+    logger.info("CheckMate running at %s", url)
+    logger.info("Database: SQLite3 (checkmate.db) | shared_ocr v%s | Python stdlib REST API", OCR.VERSION)
+    timer: threading.Timer | None = None
+    if os.environ.get("NO_BROWSER", "").lower() not in ("1", "true", "yes") and HOST in ("127.0.0.1", "localhost"):
+        def _open_browser() -> None:
+            try:
+                webbrowser.open(url)
+            except Exception as exc:
+                logger.debug("Could not auto-open browser: %s", exc)
+        timer = threading.Timer(0.4, _open_browser)
+        timer.daemon = True
+        timer.start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nShutting down CheckMate server.")
+        logger.info("Shutting down CheckMate server.")
     finally:
-        timer.cancel()
+        if timer:
+            timer.cancel()
         server.server_close()
 
 
